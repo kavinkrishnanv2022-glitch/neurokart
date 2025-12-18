@@ -1,0 +1,314 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                    NEUROSIRI COMMAND REFERENCE                               ║
+║                   Quick Guide to Voice Commands                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+═══════════════════════════════════════════════════════════════════════════════
+🔍 SEARCH PRODUCTS
+═══════════════════════════════════════════════════════════════════════════════
+
+Intent: SEARCH
+Description: Find products using semantic search
+
+Examples:
+  ✓ "Find Nike running shoes"
+  ✓ "Search for wireless headphones"
+  ✓ "Show me gaming laptops"
+  ✓ "Looking for coffee makers under $100"
+  ✓ "I need a new phone"
+
+Response: Lists matching products with prices
+Context: Stores first result as "last_product"
+
+
+═══════════════════════════════════════════════════════════════════════════════
+💰 CHECK PRICE
+═══════════════════════════════════════════════════════════════════════════════
+
+Intent: PRICE
+Description: Get price of last mentioned product
+
+Examples:
+  ✓ "How much is it?"
+  ✓ "What's the price?"
+  ✓ "How much does that cost?"
+  ✓ "What's it going for?"
+
+Requires: A product must be in context (search first)
+Response: Product name and price
+
+
+═══════════════════════════════════════════════════════════════════════════════
+ℹ️ PRODUCT INFO
+═══════════════════════════════════════════════════════════════════════════════
+
+Intent: INFO
+Description: Get detailed information about a product
+
+Examples:
+  ✓ "Tell me about it"
+  ✓ "What is this product?"
+  ✓ "Give me more details"
+  ✓ "Info about that"
+
+Requires: A product must be in context
+Response: Name, price, and description
+
+
+═══════════════════════════════════════════════════════════════════════════════
+🛒 PLACE ORDER
+═══════════════════════════════════════════════════════════════════════════════
+
+Intent: BUY / ORDER
+Description: Purchase a product
+
+Examples:
+  ✓ "Buy it"
+  ✓ "I want to purchase that"
+  ✓ "Order the Nike shoes"
+  ✓ "Get me 2 of those"
+  ✓ "Buy Nike Air Max"
+
+Requires: User must be logged in
+Response: Order confirmation with order ID
+Behavior: 
+  - Automatically searches for product if name is mentioned
+  - Uses last product from context if just "it" or "that"
+  - Supports quantity: "buy 2 of them"
+
+
+═══════════════════════════════════════════════════════════════════════════════
+💵 NEGOTIATE PRICE
+═══════════════════════════════════════════════════════════════════════════════
+
+Intent: NEGOTIATE
+Description: Try to get a better price from AI shopkeeper
+
+Examples:
+  ✓ "Can you lower the price to $50?"
+  ✓ "I'll give you $100 for it"
+  ✓ "Negotiate to $75"
+  ✓ "Will you take $60?"
+
+Requires: A product must be in context
+Response: 
+  - If accepted: "Deal! $50 accepted. Say 'buy it' to order."
+  - If rejected: "Sorry, that's too low. Current price is $120."
+Behavior: Agent accepts offers ≥ 90% of original price
+
+
+═══════════════════════════════════════════════════════════════════════════════
+📦 CHECK ORDERS
+═══════════════════════════════════════════════════════════════════════════════
+
+Intent: CHECK_ORDERS / MY_ORDERS
+Description: View your order history
+
+Examples:
+  ✓ "Show my orders"
+  ✓ "What did I buy?"
+  ✓ "Order history"
+  ✓ "Check my purchases"
+  ✓ "What are my recent orders?"
+
+Requires: User must be logged in
+Response: List of recent orders with IDs, dates, and totals
+
+
+═══════════════════════════════════════════════════════════════════════════════
+💬 GENERAL CHAT
+═══════════════════════════════════════════════════════════════════════════════
+
+Intent: CHAT
+Description: Ask general questions (uses RAG consultant)
+
+Examples:
+  ✓ "What's the best laptop for gaming?"
+  ✓ "Recommend a phone for photography"
+  ✓ "What products do you have?"
+  ✓ "Tell me about your store"
+
+Response: AI-generated answer based on product knowledge base
+
+
+═══════════════════════════════════════════════════════════════════════════════
+🔗 CONTEXT AWARENESS (MULTI-TURN CONVERSATIONS)
+═══════════════════════════════════════════════════════════════════════════════
+
+NeuroSiri remembers context across multiple commands:
+
+Example Conversation 1:
+  👤 "Find Nike shoes"
+  🤖 "I found Nike Air Max for $120. Lightweight running shoes."
+  
+  👤 "How much is it?"
+  🤖 "Nike Air Max costs $120."           ← Resolved "it" to Nike Air Max
+  
+  👤 "Buy it"
+  🤖 "Order placed! Order ID: ORD-12345"  ← Used Nike Air Max from context
+
+Example Conversation 2:
+  👤 "Search for gaming laptops"
+  🤖 "I found 3 products: Alienware m15 for $1299, ..."
+  
+  👤 "Tell me about the first one"
+  🤖 "Alienware m15 for $1299. Intel i9, RTX 3080..."
+  
+  👤 "Negotiate to $1000"
+  🤖 "Sorry, the shopkeeper says that's too low."
+  
+  👤 "Ok, buy it anyway"
+  🤖 "Order placed! You got Alienware m15 for $1299."
+
+
+═══════════════════════════════════════════════════════════════════════════════
+🎯 SUPPORTED PRONOUNS
+═══════════════════════════════════════════════════════════════════════════════
+
+NeuroSiri understands these contextual references:
+  - "it"     → Last mentioned product
+  - "that"   → Last mentioned product
+  - "this"   → Last mentioned product
+  - "them"   → Last search results
+
+You can chain commands like:
+  "Find shoes" → "How much?" → "Buy it" → "Check my orders"
+
+
+═══════════════════════════════════════════════════════════════════════════════
+⚙️ ADVANCED FEATURES
+═══════════════════════════════════════════════════════════════════════════════
+
+1. QUANTITY SUPPORT
+   "Buy 3 of them"           → Orders 3 units
+   "Get me 2 Nike shoes"     → Orders 2 units
+
+2. NEGOTIATED ORDERS
+   After successful negotiation, agent remembers the negotiated price:
+   "Negotiate to $100" → "Buy it" → Orders at $100, not original price
+
+3. SMART SEARCH
+   Agent uses semantic search, so you can be vague:
+   "Something for running"   → Finds running shoes
+   "Device for coding"       → Finds laptops
+   "Gift for mom"            → Finds relevant products
+
+4. ERROR RECOVERY
+   If agent doesn't understand, it asks for clarification:
+   "Buy stuff"               → "Which product would you like to buy?"
+   "How much?"               → "Which product's price would you like to know?"
+
+
+═══════════════════════════════════════════════════════════════════════════════
+⚠️ LIMITATIONS & REQUIREMENTS
+═══════════════════════════════════════════════════════════════════════════════
+
+MUST BE LOGGED IN FOR:
+  ✗ Placing orders (BUY)
+  ✗ Checking order history (CHECK_ORDERS)
+
+NO LOGIN REQUIRED FOR:
+  ✓ Searching products (SEARCH)
+  ✓ Checking prices (PRICE)
+  ✓ Getting product info (INFO)
+  ✓ Negotiating (NEGOTIATE)
+  ✓ General chat (CHAT)
+
+REQUIRES SERVICES RUNNING:
+  - Product Service (port 8001) for search/negotiate/chat
+  - Order Service (port 8003) for orders/history
+  - Ollama (port 11434) with TinyLlama model
+
+
+═══════════════════════════════════════════════════════════════════════════════
+🐛 TROUBLESHOOTING COMMANDS
+═══════════════════════════════════════════════════════════════════════════════
+
+If agent seems confused:
+
+1. BE MORE SPECIFIC
+   Instead of: "Buy thing"
+   Try: "Buy Nike Air Max"
+
+2. SEARCH FIRST
+   If buying fails, search for the product first:
+   "Find Nike shoes" → then → "Buy it"
+
+3. RESET CONTEXT
+   Start fresh conversation:
+   In test script: type "reset"
+   In Streamlit: refresh page
+
+4. USE FULL NAMES
+   Instead of: "Buy the nikes"
+   Try: "Buy Nike Air Max shoes"
+
+
+═══════════════════════════════════════════════════════════════════════════════
+📊 UNDERSTANDING AGENT RESPONSES
+═══════════════════════════════════════════════════════════════════════════════
+
+SUCCESSFUL SEARCH:
+  "I found Nike Air Max for $120. Comfortable running shoes."
+  → Product stored in context, ready for follow-up commands
+
+FAILED SEARCH:
+  "I couldn't find any products matching 'xyz'."
+  → Try different search terms
+
+ORDER SUCCESS:
+  "Perfect! I've ordered Nike Air Max. Order ID: ORD-12345."
+  → Order placed successfully
+
+ORDER FAILURE:
+  "You need to login before placing an order."
+  → Go to login page first
+
+NEGOTIATION ACCEPTED:
+  "Deal! Your offer of $100 is accepted. Say 'buy it' to order."
+  → Negotiated price stored, ready to purchase
+
+NEGOTIATION REJECTED:
+  "Sorry, that's too low. Price remains $120."
+  → Try higher offer or buy at original price
+
+
+═══════════════════════════════════════════════════════════════════════════════
+🚀 PRO TIPS
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Chain commands for efficiency:
+   "Find Nike shoes, tell me the price, and buy it if under $150"
+   → Agent will process step-by-step
+
+2. Use natural language:
+   Agent understands casual speech:
+   "Yo, find me some kicks"  = "Search for shoes"
+   "How much?"               = "What's the price?"
+
+3. Leverage context:
+   After searching, just say:
+   - "Buy"      → Orders last product
+   - "Price?"   → Checks last product's price
+   - "Info"     → Gets last product's details
+
+4. Negotiate before buying:
+   Always try: "Negotiate to [price]" before "Buy"
+   → Might save you 10%!
+
+5. Check orders regularly:
+   "Show my orders" → Track all purchases
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                            NEED MORE HELP?
+═══════════════════════════════════════════════════════════════════════════════
+
+📖 Read: INTEGRATION_GUIDE.txt for setup instructions
+🧪 Test: Run `python test_agent.py` for interactive testing
+🐛 Debug: Check agent_brain.py comments for implementation details
+📝 Extend: Add custom intents in agent_brain.py
+
+═══════════════════════════════════════════════════════════════════════════════
+                        HAPPY SHOPPING WITH NEUROSIRI! 🧠🛒
+═══════════════════════════════════════════════════════════════════════════════

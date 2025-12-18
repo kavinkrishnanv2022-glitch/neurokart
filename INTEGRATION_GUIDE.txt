@@ -1,0 +1,354 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                    NEUROSIRI INTEGRATION GUIDE                               ║
+║                  How to Add the Agent to Your Streamlit App                  ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 1: ADD IMPORT TO app.py
+═══════════════════════════════════════════════════════════════════════════════
+
+At the top of your app.py, add:
+
+    from agent_brain import NeuroSiri
+
+Right after your existing imports (around line 20).
+
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 2: INITIALIZE THE AGENT IN SESSION STATE
+═══════════════════════════════════════════════════════════════════════════════
+
+Add this code AFTER your existing session_state initialization (around line 49):
+
+    # Initialize NeuroSiri Agent
+    if "neurosiri" not in st.session_state:
+        st.session_state["neurosiri"] = NeuroSiri(
+            product_service_url=PRODUCT_SERVICE_URL,
+            order_service_url=ORDER_SERVICE_URL
+        )
+
+    # Update agent credentials when user logs in
+    if st.session_state["token"] and st.session_state["username"]:
+        st.session_state["neurosiri"].update_credentials(
+            auth_token=st.session_state["token"],
+            username=st.session_state["username"]
+        )
+
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 3: REPLACE THE VOICE COMMAND PROCESSOR
+═══════════════════════════════════════════════════════════════════════════════
+
+FIND this function in your app.py (around line 79):
+
+    def process_voice_command(user_query):
+        """Decides whether to SEARCH products or CHAT with AI."""
+        user_query_lower = user_query.lower()
+        
+        # 1. Check for SEARCH intent
+        search_keywords = ["find", "search", "show me", "price", "cost", "buy", "looking for"]
+        if any(k in user_query_lower for k in search_keywords):
+            try:
+                # Re-use your existing Search API
+                resp = requests.get(f"{PRODUCT_SERVICE_URL}/search", params={"q": user_query})
+                products = resp.json() if resp.status_code == 200 else []
+                
+                if products:
+                    # Create a summary for the voice response
+                    item_names = ", ".join([f"{p['name']} for ${p['price']}" for p in products[:3]])
+                    return f"I found these items: {item_names}. You can see them in the Search tab."
+                else:
+                    return "I searched our inventory, but I couldn't find anything matching that description."
+            except:
+                return "I tried to search the database, but the product service seems to be offline."
+                
+        # 2. Default to CHAT intent (Ask the Consultant)
+        else:
+            try:
+                # Re-use your existing 'Ask' API
+                res = requests.post(f"{PRODUCT_SERVICE_URL}/ask", json={"question": user_query})
+                return res.json().get("answer", "I'm not sure how to answer that.")
+            except:
+                return "I'm having trouble connecting to the AI consultant right now."
+
+
+REPLACE IT WITH this new version that uses NeuroSiri:
+
+    def process_voice_command(user_query):
+        """
+        Routes voice commands through the NeuroSiri autonomous agent.
+        The agent handles intent recognition and executes real backend tasks.
+        """
+        try:
+            # Get agent from session state
+            agent = st.session_state.get("neurosiri")
+            if not agent:
+                return "Agent not initialized. Please refresh the page."
+            
+            # Process command through the agent
+            response = agent.process_command(user_query)
+            return response
+            
+        except Exception as e:
+            print(f"Voice processing error: {e}")
+            return "I encountered an error processing your command. Please try again."
+
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 4: ADD A "VOICE ASSISTANT" TAB (OPTIONAL BUT RECOMMENDED)
+═══════════════════════════════════════════════════════════════════════════════
+
+Find your tab creation code (should be around line 160). Add a new tab:
+
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(["🏠 Home", "🔍 Search", "📦 My Orders", "💬 Ask AI", "🎤 Voice Assistant"])
+
+Then add this content at the end of your tabs section:
+
+    with tab5:
+        st.header("🎤 NeuroSiri Voice Assistant")
+        st.markdown("""
+        Talk to NeuroSiri using natural language! Try commands like:
+        - *"Find Nike shoes"*
+        - *"How much is it?"*
+        - *"Buy it"*
+        - *"Check my orders"*
+        - *"Negotiate the price to $50"*
+        """)
+        
+        if voice_enabled:
+            st.info("🎙️ Click the microphone to record your voice command")
+            
+            audio = mic_recorder(
+                start_prompt="🎙️ Start Recording",
+                stop_prompt="⏹️ Stop Recording",
+                key="voice_assistant_recorder"
+            )
+            
+            if audio:
+                with st.spinner("🧠 Processing your command..."):
+                    # Convert speech to text
+                    user_text = speech_to_text(audio['bytes'])
+                    
+                    if user_text:
+                        st.success(f"📝 You said: **{user_text}**")
+                        
+                        # Process through NeuroSiri
+                        response = process_voice_command(user_text)
+                        
+                        # Display response
+                        st.markdown(f"**🤖 NeuroSiri:** {response}")
+                        
+                        # Text-to-speech response
+                        audio_bytes = text_to_speech(response)
+                        if audio_bytes:
+                            st.audio(audio_bytes, format="audio/mp3", autoplay=True)
+                    else:
+                        st.error("❌ Could not understand the audio. Please try again.")
+        else:
+            st.error("Voice features are not installed. Run: pip install SpeechRecognition gtts streamlit-mic-recorder")
+        
+        # Text input fallback
+        st.divider()
+        st.subheader("💬 Or Type Your Command")
+        text_command = st.text_input("Type a command:", placeholder="e.g., 'Find gaming laptops'")
+        
+        if st.button("Submit Command"):
+            if text_command:
+                with st.spinner("Processing..."):
+                    response = process_voice_command(text_command)
+                    st.markdown(f"**🤖 NeuroSiri:** {response}")
+        
+        # Debug: Show agent context (for developers)
+        if st.checkbox("🔍 Show Agent Context (Debug)"):
+            agent = st.session_state.get("neurosiri")
+            if agent:
+                context = agent.get_context_summary()
+                st.json(context)
+
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 5: TESTING THE AGENT
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Install dependencies:
+   
+   pip install -r requirements.txt
+
+2. Make sure Ollama is running with TinyLlama:
+   
+   ollama pull tinyllama
+
+3. Start your services (Docker or manually):
+   
+   docker-compose up -d
+
+4. Run Streamlit:
+   
+   streamlit run app.py
+
+5. Test voice commands:
+   - "Find Nike shoes"           → Searches products
+   - "How much is it?"           → Checks price of last product
+   - "Buy it"                    → Places order (requires login)
+   - "Negotiate to $50"          → Tries to negotiate price
+   - "Show my orders"            → Lists order history
+
+
+═══════════════════════════════════════════════════════════════════════════════
+HOW IT WORKS (ARCHITECTURE OVERVIEW)
+═══════════════════════════════════════════════════════════════════════════════
+
+1. USER SPEAKS → Streamlit captures audio via mic_recorder
+
+2. SPEECH-TO-TEXT → Google Speech Recognition converts to text
+
+3. NEUROSIRI BRAIN → TinyLlama analyzes text and extracts:
+   - Intent (SEARCH, BUY, NEGOTIATE, etc.)
+   - Entities (product name, price, quantity)
+
+4. CONTEXT RESOLUTION → Agent remembers last product mentioned
+   - "Find shoes" → stores Nike shoes in context
+   - "Buy it" → resolves "it" to Nike shoes
+
+5. TOOL EXECUTION → Agent calls appropriate API:
+   - _api_search_products() → Product Service
+   - _api_place_order() → Order Service
+   - _api_negotiate_price() → Negotiation endpoint
+   - _api_get_user_orders() → Order history
+
+6. RESPONSE GENERATION → Returns natural language response
+
+7. TEXT-TO-SPEECH → gTTS converts response to audio
+
+
+═══════════════════════════════════════════════════════════════════════════════
+ADVANCED CUSTOMIZATION
+═══════════════════════════════════════════════════════════════════════════════
+
+### A. Add Custom Intents
+
+Edit agent_brain.py and add to intent_handlers dict:
+
+    self.intent_handlers = {
+        "SEARCH": self._handle_search,
+        "BUY": self._handle_buy,
+        "REFUND": self._handle_refund,  # <-- New intent
+        ...
+    }
+
+Then create the handler:
+
+    def _handle_refund(self, entities: Dict, user_text: str) -> str:
+        # Your refund logic here
+        return "Processing refund request..."
+
+
+### B. Improve Intent Detection
+
+Modify the system prompt in _extract_intent() to add more intents or examples.
+
+
+### C. Multi-Language Support
+
+Change gTTS language in text_to_speech():
+
+    tts = gTTS(text=text, lang='es')  # Spanish
+    tts = gTTS(text=text, lang='fr')  # French
+
+
+### D. Use Larger Model
+
+If TinyLlama is too weak, switch to a better model:
+
+    response = self.ollama_client.generate(
+        model="mistral",  # or "llama2", "codellama"
+        prompt=prompt
+    )
+
+
+═══════════════════════════════════════════════════════════════════════════════
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ Problem: "Agent not initialized"
+✅ Solution: Make sure Step 2 is implemented correctly in app.py
+
+❌ Problem: "Invalid Token" when trying to buy
+✅ Solution: User must login first. Agent automatically uses session token.
+
+❌ Problem: LLM outputs garbage instead of JSON
+✅ Solution: The fallback keyword matcher will activate automatically. 
+            Or switch to a larger model (see Advanced Customization).
+
+❌ Problem: "Product not found"
+✅ Solution: Make sure semantic search is working. Test with:
+            curl http://localhost:8001/search?q=Nike
+
+❌ Problem: Voice not working
+✅ Solution: Install dependencies:
+            pip install SpeechRecognition gtts streamlit-mic-recorder
+
+
+═══════════════════════════════════════════════════════════════════════════════
+EXAMPLE CONVERSATION FLOW
+═══════════════════════════════════════════════════════════════════════════════
+
+User:    "Hey NeuroSiri, find Nike running shoes"
+Agent:   🧠 Intent: SEARCH | Entity: "Nike running shoes"
+         🔧 Calling: _api_search_products()
+         💾 Context: Stores Nike Air Max as last_product
+Response: "I found Nike Air Max for $120. Lightweight and comfortable."
+
+User:    "How much is it?"
+Agent:   🔗 Resolved "it" → Nike Air Max (from context)
+         🧠 Intent: PRICE
+Response: "Nike Air Max costs $120."
+
+User:    "Negotiate it to $100"
+Agent:   🧠 Intent: NEGOTIATE | Offer: $100
+         🔧 Calling: _api_negotiate_price()
+Response: "The shopkeeper accepts your offer of $100! Say 'buy it' to complete."
+
+User:    "Buy it"
+Agent:   🧠 Intent: BUY
+         🔧 Calling: _api_place_order(product_id=1, price=100)
+Response: "Perfect! I've ordered Nike Air Max for $100. Order ID: ORD-123456."
+
+
+═══════════════════════════════════════════════════════════════════════════════
+PERFORMANCE OPTIMIZATION
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Cache agent in session state (already done)
+2. Use lower LLM temperature for faster inference (temperature=0.1)
+3. Add request timeouts to prevent hanging (timeout=5 seconds)
+4. Limit conversation history to last 3 turns (already implemented)
+
+
+═══════════════════════════════════════════════════════════════════════════════
+SECURITY CONSIDERATIONS
+═══════════════════════════════════════════════════════════════════════════════
+
+✓ Agent uses JWT tokens for authentication (inherited from session)
+✓ All order/negotiation operations verify user identity
+✓ LLM prompt injection is mitigated by strict JSON output format
+✓ API timeouts prevent DDoS attacks
+
+
+═══════════════════════════════════════════════════════════════════════════════
+NEXT STEPS
+═══════════════════════════════════════════════════════════════════════════════
+
+1. ✅ Install dependencies from requirements.txt
+2. ✅ Add import and initialization to app.py (Steps 1-2)
+3. ✅ Replace process_voice_command() (Step 3)
+4. ✅ Add Voice Assistant tab (Step 4)
+5. ✅ Test with sample commands (Step 5)
+6. 🚀 Deploy and iterate!
+
+
+Need help? Check the comments in agent_brain.py for implementation details.
+
+═══════════════════════════════════════════════════════════════════════════════
+                            HAPPY CODING! 🧠🚀
+═══════════════════════════════════════════════════════════════════════════════

@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+requests
+psycopg2-binary
+pika
+streamlit
+python-jose[cryptography]
+passlib==1.7.4
+bcrypt==4.0.1
+ollama
+pandas
+# Voice & Agent Dependencies
+SpeechRecognition
+pyttsx3
+streamlit-mic-recorder

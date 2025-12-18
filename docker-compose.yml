@@ -1,0 +1,106 @@
+
+services:
+  # 1. DATABASE
+  neurokart_db:
+    image: ankane/pgvector:latest
+    container_name: neurokart_db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: neurokart
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # We keep the check, but we won't force others to wait for it perfectly
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d neurokart"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. RABBITMQ
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  # 3. PRODUCT SERVICE (Modified for Ollama Access)
+  product_service:
+    build: .
+    container_name: product_service
+    command: uvicorn product_service:app --host 0.0.0.0 --port 8001
+    ports:
+      - "8001:8001"
+    environment:
+      - DB_HOST=neurokart_db
+      # SPECIAL FIX: Allows Docker to talk to Ollama on your Laptop
+      - OLLAMA_HOST=http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - neurokart_db
+
+  # 4. AUTH SERVICE
+  auth_service:
+    build: .
+    container_name: auth_service
+    command: uvicorn auth_service:app --host 0.0.0.0 --port 8002
+    ports:
+      - "8002:8002"
+    environment:
+      - DB_HOST=neurokart_db
+    depends_on:
+      - neurokart_db
+
+  # 5. ORDER SERVICE
+  # 5. ORDER SERVICE
+  order_service:
+    build: .
+    container_name: order_service
+    command: uvicorn order_service:app --host 0.0.0.0 --port 8003
+    ports:
+      - "8003:8003"
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - DB_HOST=neurokart_db    # <--- ADD THIS LINE!
+    depends_on:
+      - rabbitmq
+
+  # 6. WORKER
+  inventory_worker:
+    build: .
+    container_name: inventory_worker
+    command: python inventory_worker.py
+    environment:
+      - DB_HOST=neurokart_db
+      - RABBITMQ_HOST=rabbitmq
+    depends_on:
+      - rabbitmq
+      - neurokart_db
+
+  # 7. FRONTEND
+  frontend:
+    build: .
+    container_name: frontend
+    command: streamlit run app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      - AUTH_SERVICE_URL=http://auth_service:8002
+      - PRODUCT_SERVICE_URL=http://product_service:8001
+      - ORDER_SERVICE_URL=http://order_service:8003
+    depends_on:
+      - product_service
+      - auth_service
+      - order_service
+
+volumes:
+  postgres_data:

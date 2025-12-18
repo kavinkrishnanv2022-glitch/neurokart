@@ -1,0 +1,635 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                   NEUROSIRI ARCHITECTURE DIAGRAM                             ║
+║              Technical Deep-Dive into Agent Design                           ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                        HIGH-LEVEL ARCHITECTURE
+═══════════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           USER INTERACTION LAYER                            │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                      │
+                      ┌───────────────┴───────────────┐
+                      ▼                               ▼
+              ┌──────────────┐               ┌──────────────┐
+              │    VOICE     │               │     TEXT     │
+              │   (Audio)    │               │    (Input)   │
+              └──────┬───────┘               └──────┬───────┘
+                     │                              │
+                     ▼                              ▼
+              ┌──────────────────────────────────────────┐
+              │   Speech-to-Text (Google STT)            │
+              └──────────────┬───────────────────────────┘
+                             │
+                             ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        NEUROSIRI AGENT BRAIN                                │
+│                                                                             │
+│  ┌─────────────────────────────────────────────────────────────────────┐  │
+│  │                    INTENT RECOGNITION ENGINE                        │  │
+│  │                                                                     │  │
+│  │  1. LLM Analysis (TinyLlama)                                       │  │
+│  │     Input: "Buy Nike shoes"                                        │  │
+│  │     Output: {"intent": "BUY", "entities": {"product": "Nike"}}    │  │
+│  │                                                                     │  │
+│  │  2. Fallback Keyword Matcher                                       │  │
+│  │     (If LLM fails to produce JSON)                                 │  │
+│  └─────────────────────────────────────────────────────────────────────┘  │
+│                             │                                              │
+│                             ▼                                              │
+│  ┌─────────────────────────────────────────────────────────────────────┐  │
+│  │                    CONTEXT RESOLUTION LAYER                         │  │
+│  │                                                                     │  │
+│  │  Memory Store:                                                     │  │
+│  │  - last_product: {id, name, price, description}                   │  │
+│  │  - last_search_results: [product1, product2, ...]                 │  │
+│  │  - last_intent: "SEARCH"                                          │  │
+│  │  - conversation_history: [turn1, turn2, turn3]                    │  │
+│  │                                                                     │  │
+│  │  Resolves: "it", "that", "this" → actual product                  │  │
+│  └─────────────────────────────────────────────────────────────────────┘  │
+│                             │                                              │
+│                             ▼                                              │
+│  ┌─────────────────────────────────────────────────────────────────────┐  │
+│  │                    INTENT DISPATCHER                                │  │
+│  │                                                                     │  │
+│  │  Intent → Handler Mapping:                                         │  │
+│  │  ┌─────────────┬──────────────────────────────────────┐           │  │
+│  │  │ SEARCH      │ → _handle_search()                   │           │  │
+│  │  │ BUY         │ → _handle_buy()                      │           │  │
+│  │  │ NEGOTIATE   │ → _handle_negotiate()                │           │  │
+│  │  │ CHECK_ORDERS│ → _handle_check_orders()             │           │  │
+│  │  │ INFO        │ → _handle_product_info()             │           │  │
+│  │  │ PRICE       │ → _handle_price_check()              │           │  │
+│  │  │ CHAT        │ → _handle_chat()                     │           │  │
+│  │  └─────────────┴──────────────────────────────────────┘           │  │
+│  └─────────────────────────────────────────────────────────────────────┘  │
+│                             │                                              │
+│                             ▼                                              │
+│  ┌─────────────────────────────────────────────────────────────────────┐  │
+│  │                      TOOL EXECUTOR                                  │  │
+│  │                    (Backend API Calls)                              │  │
+│  │                                                                     │  │
+│  │  Available Tools:                                                  │  │
+│  │  - _api_search_products(query)                                     │  │
+│  │  - _api_place_order(product_id, quantity, price)                   │  │
+│  │  - _api_negotiate_price(product_id, offer)                         │  │
+│  │  - _api_get_user_orders()                                          │  │
+│  │  - _api_ask_consultant(question)                                   │  │
+│  └─────────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────────┘
+                             │
+                             ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      BACKEND MICROSERVICES                                  │
+│                                                                             │
+│  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐        │
+│  │ Product Service  │  │  Order Service   │  │   PostgreSQL     │        │
+│  │   (Port 8001)    │  │   (Port 8003)    │  │   (Port 5432)    │        │
+│  │                  │  │                  │  │                  │        │
+│  │ - Vector Search  │  │ - Place Order    │  │ - Products Table │        │
+│  │ - Negotiation    │  │ - Order History  │  │ - Orders Table   │        │
+│  │ - RAG Consultant │  │ - JWT Auth       │  │ - Embeddings     │        │
+│  └──────────────────┘  └──────────────────┘  └──────────────────┘        │
+│                                                                             │
+│  ┌──────────────────┐  ┌──────────────────┐                               │
+│  │  Ollama Server   │  │    RabbitMQ      │                               │
+│  │  (Port 11434)    │  │   (Port 5672)    │                               │
+│  │                  │  │                  │                               │
+│  │ - TinyLlama LLM  │  │ - Order Queue    │                               │
+│  │ - Embeddings     │  │ - Inventory      │                               │
+│  └──────────────────┘  └──────────────────┘                               │
+└─────────────────────────────────────────────────────────────────────────────┘
+                             │
+                             ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         RESPONSE GENERATION                                 │
+│                                                                             │
+│  Natural Language Response → Text-to-Speech (gTTS) → Audio Output          │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                      DETAILED DATA FLOW DIAGRAM
+═══════════════════════════════════════════════════════════════════════════════
+
+Example: "Find Nike shoes" → "How much?" → "Buy it"
+
+┌─ TURN 1: "Find Nike shoes" ──────────────────────────────────────────────────┐
+│                                                                              │
+│  [User Speaks] → [STT] → "Find Nike shoes"                                  │
+│                               │                                              │
+│                               ▼                                              │
+│  [Agent.process_command("Find Nike shoes")]                                 │
+│                               │                                              │
+│                               ▼                                              │
+│  [_extract_intent()]                                                         │
+│    ┌─ LLM Prompt ──────────────────────────────────────┐                    │
+│    │ "Classify this: 'Find Nike shoes'"                │                    │
+│    │ Output JSON: {"intent": "SEARCH", ...}            │                    │
+│    └────────────────────────────────────────────────────┘                    │
+│                               │                                              │
+│                               ▼                                              │
+│  Intent = "SEARCH"                                                           │
+│  Entities = {"product_name": "Nike shoes"}                                  │
+│                               │                                              │
+│                               ▼                                              │
+│  [intent_handlers["SEARCH"]] → _handle_search()                             │
+│                               │                                              │
+│                               ▼                                              │
+│  [_api_search_products("Nike shoes")]                                       │
+│    ┌─ HTTP GET ──────────────────────────────────────┐                      │
+│    │ GET /search?q=Nike+shoes                        │                      │
+│    │ Response: [{"id": 1, "name": "Nike Air Max",    │                      │
+│    │            "price": 120.0, ...}]                │                      │
+│    └─────────────────────────────────────────────────┘                      │
+│                               │                                              │
+│                               ▼                                              │
+│  [Update Context]                                                            │
+│    last_product = {"id": 1, "name": "Nike Air Max", "price": 120.0}        │
+│    last_search_results = [Nike Air Max, Nike React, ...]                   │
+│                               │                                              │
+│                               ▼                                              │
+│  Response: "I found Nike Air Max for $120. Comfortable running shoes."      │
+│                               │                                              │
+│                               ▼                                              │
+│  [TTS] → [Audio Output]                                                     │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ TURN 2: "How much?" ────────────────────────────────────────────────────────┐
+│                                                                              │
+│  [User Speaks] → [STT] → "How much?"                                        │
+│                               │                                              │
+│                               ▼                                              │
+│  [Agent.process_command("How much?")]                                       │
+│                               │                                              │
+│                               ▼                                              │
+│  [_extract_intent()]                                                         │
+│    Intent = "PRICE"                                                          │
+│    Entities = {}  (no product mentioned)                                    │
+│                               │                                              │
+│                               ▼                                              │
+│  [_resolve_context()]                                                        │
+│    Checks: last_product = {"id": 1, "name": "Nike Air Max", ...}           │
+│    Injects: entities["product_name"] = "Nike Air Max"                      │
+│                               │                                              │
+│                               ▼                                              │
+│  [_handle_price_check()]                                                    │
+│    Reads: context["last_product"]["price"] = 120.0                         │
+│                               │                                              │
+│                               ▼                                              │
+│  Response: "Nike Air Max costs $120."                                       │
+│                               │                                              │
+│                               ▼                                              │
+│  [TTS] → [Audio Output]                                                     │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ TURN 3: "Buy it" ───────────────────────────────────────────────────────────┐
+│                                                                              │
+│  [User Speaks] → [STT] → "Buy it"                                           │
+│                               │                                              │
+│                               ▼                                              │
+│  [Agent.process_command("Buy it")]                                          │
+│                               │                                              │
+│                               ▼                                              │
+│  [_extract_intent()]                                                         │
+│    Intent = "BUY"                                                            │
+│    Entities = {}  (just pronoun "it")                                       │
+│                               │                                              │
+│                               ▼                                              │
+│  [_resolve_context()]                                                        │
+│    Detects: "it" in user text                                               │
+│    Resolves: entities["product_id"] = 1 (from last_product)                │
+│                               │                                              │
+│                               ▼                                              │
+│  [_handle_buy()]                                                            │
+│    product = context["last_product"]                                        │
+│                               │                                              │
+│                               ▼                                              │
+│  [_api_place_order(product_id=1, quantity=1)]                              │
+│    ┌─ HTTP POST ─────────────────────────────────────┐                     │
+│    │ POST /order                                      │                     │
+│    │ Headers: {"Authorization": "Bearer <JWT>"}      │                     │
+│    │ Body: {"product_id": 1, "quantity": 1}          │                     │
+│    │ Response: {"message": "Order placed!",           │                     │
+│    │            "details": {"order_id": "ORD-12345"}} │                     │
+│    └──────────────────────────────────────────────────┘                     │
+│                               │                                              │
+│                               ▼                                              │
+│  Response: "Perfect! I've ordered Nike Air Max. Order ID: ORD-12345."       │
+│                               │                                              │
+│                               ▼                                              │
+│  [TTS] → [Audio Output]                                                     │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    INTENT RECOGNITION DEEP-DIVE
+═══════════════════════════════════════════════════════════════════════════════
+
+Method: _extract_intent(user_text: str)
+
+┌─ APPROACH 1: LLM-Based (Primary) ────────────────────────────────────────────┐
+│                                                                              │
+│  System Prompt:                                                              │
+│  ┌────────────────────────────────────────────────────────────────────────┐  │
+│  │ "You are an intent classifier. Output ONLY JSON:                      │  │
+│  │  {                                                                     │  │
+│  │    'intent': 'SEARCH|BUY|NEGOTIATE|...',                              │  │
+│  │    'entities': {'product_name': '...', 'quantity': 1}                 │  │
+│  │  }"                                                                    │  │
+│  └────────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+│  User Input: "Buy Nike shoes"                                               │
+│                │                                                             │
+│                ▼                                                             │
+│  ┌────────────────────────────────────────────────────────────────────────┐  │
+│  │ ollama.generate(model="tinyllama", prompt=system_prompt + user_input) │  │
+│  └────────────────────────────────────────────────────────────────────────┘  │
+│                │                                                             │
+│                ▼                                                             │
+│  Raw Output: "{\"intent\": \"BUY\", \"entities\": {\"product_name\": ...}}" │
+│                │                                                             │
+│                ▼                                                             │
+│  ┌────────────────────────────────────────────────────────────────────────┐  │
+│  │ JSON Extraction (regex to find {...})                                 │  │
+│  │ json.loads(extracted_json)                                             │  │
+│  └────────────────────────────────────────────────────────────────────────┘  │
+│                │                                                             │
+│                ▼                                                             │
+│  ✓ Success: Return parsed JSON                                              │
+│                                                                              │
+│  ✗ Failure: JSON parse error → Fall back to Approach 2                      │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ APPROACH 2: Keyword-Based (Fallback) ───────────────────────────────────────┐
+│                                                                              │
+│  Keyword Matching Rules:                                                     │
+│  ┌──────────────────────────────────────────────────────────────────────┐   │
+│  │ IF "search|find|show" in text     → Intent = "SEARCH"               │   │
+│  │ IF "buy|purchase|order" in text   → Intent = "BUY"                  │   │
+│  │ IF "negotiate|bargain" in text    → Intent = "NEGOTIATE"            │   │
+│  │ IF "my orders|order history"      → Intent = "CHECK_ORDERS"         │   │
+│  │ IF "how much|price|cost"          → Intent = "PRICE"                │   │
+│  │ IF "what is|tell me about"        → Intent = "INFO"                 │   │
+│  │ ELSE                              → Intent = "CHAT"                  │   │
+│  └──────────────────────────────────────────────────────────────────────┘   │
+│                                                                              │
+│  Entity Extraction:                                                          │
+│  - Look for quoted text: "Nike shoes"                                       │
+│  - Look for capitalized words: Nike, Apple, etc.                            │
+│  - Extract numbers for prices/quantities                                    │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    CONTEXT MEMORY ARCHITECTURE
+═══════════════════════════════════════════════════════════════════════════════
+
+Class Variable: self.current_context
+
+┌─ Memory Structure ───────────────────────────────────────────────────────────┐
+│                                                                              │
+│  {                                                                           │
+│    "last_product": {                                                         │
+│      "id": 1,                                                                │
+│      "name": "Nike Air Max",                                                 │
+│      "price": 120.0,                                                         │
+│      "description": "Comfortable running shoes",                             │
+│      "negotiated_price": null  // or 100.0 if negotiated                    │
+│    },                                                                        │
+│                                                                              │
+│    "last_search_results": [                                                  │
+│      {"id": 1, "name": "Nike Air Max", "price": 120.0},                     │
+│      {"id": 5, "name": "Nike React", "price": 90.0},                        │
+│      {"id": 12, "name": "Nike Pegasus", "price": 110.0}                     │
+│    ],                                                                        │
+│                                                                              │
+│    "last_intent": "SEARCH",  // Previous command's intent                   │
+│                                                                              │
+│    "conversation_history": [                                                 │
+│      {"user": "Find Nike shoes", "agent": "I found Nike Air Max..."},       │
+│      {"user": "How much?", "agent": "Nike Air Max costs $120."},            │
+│      {"user": "Buy it", "agent": "Order placed! ID: ORD-12345"}             │
+│    ]  // Limited to last 3 turns                                            │
+│  }                                                                           │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Context Update Flow ────────────────────────────────────────────────────────┐
+│                                                                              │
+│  After SEARCH:                                                               │
+│    ✓ last_product ← first search result                                     │
+│    ✓ last_search_results ← all results                                      │
+│                                                                              │
+│  After NEGOTIATE (success):                                                  │
+│    ✓ last_product["negotiated_price"] ← user's offer                        │
+│                                                                              │
+│  After Every Turn:                                                           │
+│    ✓ conversation_history.append({"user": ..., "agent": ...})               │
+│    ✓ Keep only last 3 turns                                                 │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    TOOL EXECUTION ARCHITECTURE
+═══════════════════════════════════════════════════════════════════════════════
+
+Each handler method (_handle_search, _handle_buy, etc.) uses "tools" 
+which are wrapper methods around backend APIs.
+
+┌─ Tool: _api_search_products(query) ──────────────────────────────────────────┐
+│                                                                              │
+│  Purpose: Search products using semantic vector search                       │
+│                                                                              │
+│  Implementation:                                                             │
+│    requests.get(f"{product_service_url}/search", params={"q": query})       │
+│                                                                              │
+│  Returns: List[Dict]                                                         │
+│    [{"id": 1, "name": "Nike Air Max", "price": 120.0, ...}, ...]            │
+│                                                                              │
+│  Error Handling:                                                             │
+│    - Timeout after 5 seconds                                                 │
+│    - Returns empty list on failure                                           │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Tool: _api_place_order(product_id, quantity, negotiated_price) ────────────┐
+│                                                                              │
+│  Purpose: Place an order through Order Service                               │
+│                                                                              │
+│  Requirements:                                                               │
+│    - self.auth_token must be set (user logged in)                           │
+│    - self.username must be set                                              │
+│                                                                              │
+│  Implementation:                                                             │
+│    headers = {"Authorization": f"Bearer {self.auth_token}"}                 │
+│    payload = {"product_id": ..., "quantity": ..., "negotiated_price": ...}  │
+│    requests.post(f"{order_service_url}/order", json=payload, headers=...)   │
+│                                                                              │
+│  Returns: Dict                                                               │
+│    {"message": "Order placed!", "details": {"order_id": "ORD-12345", ...}}  │
+│                                                                              │
+│  Error Handling:                                                             │
+│    - Returns {"error": "You need to login first"} if not authenticated      │
+│    - Returns {"error": "Order failed: 500"} on API error                    │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Tool: _api_negotiate_price(product_id, name, current_price, offer) ────────┐
+│                                                                              │
+│  Purpose: Negotiate price with AI shopkeeper                                 │
+│                                                                              │
+│  Business Logic (in Product Service):                                        │
+│    - Min acceptable price = current_price * 0.90                            │
+│    - Accept if offer ≥ min_price                                            │
+│    - Reject otherwise                                                        │
+│                                                                              │
+│  Implementation:                                                             │
+│    payload = {"product_id": ..., "product_name": ..., ...}                  │
+│    requests.post(f"{product_service_url}/negotiate", json=payload)          │
+│                                                                              │
+│  Returns: Dict                                                               │
+│    {"accepted": true/false, "reply": "AI-generated response", ...}          │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Tool: _api_get_user_orders() ───────────────────────────────────────────────┐
+│                                                                              │
+│  Purpose: Fetch user's order history                                         │
+│                                                                              │
+│  Requirements:                                                               │
+│    - self.auth_token must be set                                            │
+│    - self.username must be set                                              │
+│                                                                              │
+│  Implementation:                                                             │
+│    headers = {"Authorization": f"Bearer {self.auth_token}"}                 │
+│    requests.get(f"{order_service_url}/orders/{username}", headers=...)      │
+│                                                                              │
+│  Returns: List[Dict]                                                         │
+│    [{"order_id": "ORD-123", "date": "2025-12-16", "status": "SHIPPED"}, ...]│
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    SECURITY & AUTHENTICATION FLOW
+═══════════════════════════════════════════════════════════════════════════════
+
+┌─ Agent Credential Management ────────────────────────────────────────────────┐
+│                                                                              │
+│  On User Login (in Streamlit app.py):                                       │
+│    1. User submits username/password                                        │
+│    2. Auth Service returns JWT token                                        │
+│    3. Streamlit stores in session_state["token"]                            │
+│    4. Call: agent.update_credentials(token, username)                       │
+│                                                                              │
+│  Agent State:                                                                │
+│    self.auth_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."              │
+│    self.username = "kavin"                                                   │
+│                                                                              │
+│  Protected Operations:                                                       │
+│    ✓ Place Order  → Requires self.auth_token                                │
+│    ✓ View Orders  → Requires self.auth_token + self.username               │
+│                                                                              │
+│  Public Operations:                                                          │
+│    ✓ Search       → No authentication needed                                │
+│    ✓ Get Info     → No authentication needed                                │
+│    ✓ Negotiate    → No authentication needed (just quotes a price)          │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    ERROR HANDLING STRATEGY
+═══════════════════════════════════════════════════════════════════════════════
+
+┌─ Error Types & Responses ────────────────────────────────────────────────────┐
+│                                                                              │
+│  1. LLM JSON Parse Error                                                     │
+│     Cause: TinyLlama outputs non-JSON text                                   │
+│     Handling: Fall back to keyword-based intent detection                    │
+│     User Impact: None (seamless fallback)                                    │
+│                                                                              │
+│  2. Missing Context Error                                                    │
+│     Cause: User says "buy it" without prior search                           │
+│     Handling: Check if last_product exists                                   │
+│     Response: "Which product would you like to buy? Search first."           │
+│                                                                              │
+│  3. Authentication Error                                                     │
+│     Cause: User tries to buy/check orders without login                      │
+│     Handling: Check if self.auth_token is set                                │
+│     Response: "Please login to place orders."                                │
+│                                                                              │
+│  4. API Timeout/Connection Error                                             │
+│     Cause: Backend service unreachable                                       │
+│     Handling: requests.get(..., timeout=5) catches exceptions                │
+│     Response: "Product service is currently unavailable."                    │
+│                                                                              │
+│  5. Empty Search Results                                                     │
+│     Cause: No products match query                                           │
+│     Handling: Check if results list is empty                                 │
+│     Response: "I couldn't find any products matching 'xyz'."                 │
+│                                                                              │
+│  6. Unknown Intent                                                           │
+│     Cause: Agent can't classify user input                                   │
+│     Handling: Dispatcher maps to _handle_unknown()                           │
+│     Response: "I'm not sure what you want. Try 'search for Nike'."          │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    PERFORMANCE OPTIMIZATIONS
+═══════════════════════════════════════════════════════════════════════════════
+
+1. LLM Inference Speed
+   - Use temperature=0.1 for faster deterministic output
+   - TinyLlama is chosen for speed (1.1B params vs 7B+ in larger models)
+   - Fallback to keyword matching if LLM takes too long
+
+2. API Request Timeouts
+   - All HTTP requests have timeout=5 seconds
+   - Prevents hanging on slow backend services
+
+3. Context Memory Limits
+   - conversation_history limited to last 3 turns
+   - Prevents memory bloat in long sessions
+
+4. Single Agent Instance
+   - Agent stored in Streamlit session_state (singleton pattern)
+   - Avoids re-initializing Ollama client on every request
+
+5. Caching in Backend
+   - Vector embeddings pre-computed and stored in PostgreSQL
+   - No need to re-embed products on each search
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    SCALABILITY CONSIDERATIONS
+═══════════════════════════════════════════════════════════════════════════════
+
+Current Design (Single-User):
+  - One agent instance per Streamlit session
+  - Context stored in-memory (session_state)
+  - No persistence across sessions
+
+For Production (Multi-User):
+  1. Move context to Redis (key = user_id)
+  2. Add agent pooling (reuse instances across users)
+  3. Use async HTTP requests (aiohttp instead of requests)
+  4. Implement rate limiting per user
+  5. Add conversation logging to database
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    FUTURE ENHANCEMENTS (ROADMAP)
+═══════════════════════════════════════════════════════════════════════════════
+
+Phase 1: Core Improvements
+  □ Upgrade to larger model (Mistral 7B for better intent accuracy)
+  □ Add confidence scores to intent classification
+  □ Implement entity validation (check if product exists before buying)
+
+Phase 2: Advanced Features
+  □ Multi-product operations ("Buy 2 Nike shoes and 1 laptop")
+  □ Price comparison ("Which is cheaper, Nike or Adidas?")
+  □ Recommendations ("Suggest shoes similar to Nike Air Max")
+  □ Order modifications ("Cancel my last order")
+
+Phase 3: Enterprise Features
+  □ Multi-language support (detect user language, respond accordingly)
+  □ Voice authentication (verify user by voice)
+  □ Sentiment analysis (detect frustration, escalate to human)
+  □ Analytics dashboard (track popular intents, failure rates)
+
+Phase 4: Advanced AI
+  □ Fine-tune custom model on e-commerce conversations
+  □ Add RAG to agent itself (learn from past conversations)
+  □ Implement tool chaining (agent decides sequence of API calls)
+  □ Add planning layer (break complex tasks into sub-tasks)
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    CLASS METHODS QUICK REFERENCE
+═══════════════════════════════════════════════════════════════════════════════
+
+PUBLIC METHODS:
+  process_command(user_text: str) -> str
+    Main entry point. Processes natural language command.
+
+  update_credentials(auth_token: str, username: str)
+    Updates user credentials after login.
+
+  reset_context()
+    Clears conversation memory (new session).
+
+  get_context_summary() -> Dict
+    Returns current context state (for debugging).
+
+PRIVATE METHODS (Intent Recognition):
+  _extract_intent(user_text: str) -> Dict
+  _fallback_intent_detection(user_text: str) -> Dict
+  _extract_product_name(text: str) -> Optional[str]
+
+PRIVATE METHODS (Context):
+  _resolve_context(entities: Dict, user_text: str) -> Dict
+  _update_conversation_history(user_text: str, response: str)
+
+PRIVATE METHODS (Tools/APIs):
+  _api_search_products(query: str) -> List[Dict]
+  _api_place_order(product_id: int, quantity: int, ...) -> Dict
+  _api_negotiate_price(...) -> Dict
+  _api_get_user_orders() -> List[Dict]
+  _api_ask_consultant(question: str) -> str
+
+PRIVATE METHODS (Handlers):
+  _handle_search(entities: Dict, user_text: str) -> str
+  _handle_buy(entities: Dict, user_text: str) -> str
+  _handle_negotiate(entities: Dict, user_text: str) -> str
+  _handle_check_orders(entities: Dict, user_text: str) -> str
+  _handle_product_info(entities: Dict, user_text: str) -> str
+  _handle_price_check(entities: Dict, user_text: str) -> str
+  _handle_chat(entities: Dict, user_text: str) -> str
+  _handle_unknown(entities: Dict, user_text: str) -> str
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                    TESTING & DEBUGGING
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Unit Testing
+   Run: python test_agent.py
+   Select option 1 (all tests) or 2 (interactive mode)
+
+2. Intent Classification Testing
+   test_agent.py → Option 3
+   Tests accuracy of LLM vs keyword matching
+
+3. API Integration Testing
+   test_agent.py → Option 4
+   Verifies backend services are reachable
+
+4. Debug Mode
+   In Streamlit: Enable "Show Agent Context" checkbox
+   Displays current context state in JSON format
+
+5. Logging
+   Agent prints debug info to console:
+   🧠 Intent: SEARCH | Entities: {"product_name": "Nike"}
+   🔗 Resolved reference → Nike Air Max
+   ❌ Agent Error: Connection timeout
+
+
+═══════════════════════════════════════════════════════════════════════════════
+                            END OF ARCHITECTURE DOC
+═══════════════════════════════════════════════════════════════════════════════
